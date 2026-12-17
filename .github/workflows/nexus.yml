@@ -1,0 +1,30 @@
+name: Check for new Nexus version
+on:
+  schedule:
+    - cron: '17 9 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Invoke-WebRequest https://www.winstep.net/nexus.zip -OutFile "$env:RUNNER_TEMP/nexus.zip"
+          $hash = (Get-FileHash "$env:RUNNER_TEMP/nexus.zip").Hash.ToLower()
+          $file = 'bucket/nexus.json'
+          $m = Get-Content $file -Raw | ConvertFrom-Json
+          if ($m.hash -eq $hash) { 'No change'; exit 0 }
+          Expand-Archive "$env:RUNNER_TEMP/nexus.zip" "$env:RUNNER_TEMP/nexus"
+          $v = (Get-Item "$env:RUNNER_TEMP/nexus/NexusSetup.exe").VersionInfo.FileVersion.Trim()
+          if ($v -notmatch '^\d+(\.\d+)+$') { throw "Unexpected version: $v" }
+          $m.version = $v
+          $m.hash = $hash
+          $m | ConvertTo-Json -Depth 5 | Set-Content $file
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -am "nexus: $v"
+          git push
